@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaskFlow SDD — Gestão de Tarefas</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --primary: #3b82f6; --danger: #ef4444; --success: #22c55e; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); margin: 0; padding: 2rem 1rem; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 820px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; border-bottom: 1px solid #334155; padding-bottom: 1rem; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .badge-sdd { background: #1d4ed8; padding: 0.25rem 0.6rem; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; margin-bottom: 1.5rem; }
+    .metric-box { background: var(--card); padding: 1rem; border-radius: 8px; text-align: center; border: 1px solid #334155; }
+    .metric-box span { display: block; font-size: 1.4rem; font-weight: bold; margin-top: 0.25rem; color: var(--primary); }
+    form { background: var(--card); padding: 1.25rem; border-radius: 8px; display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 0.75rem; margin-bottom: 1.5rem; border: 1px solid #334155; }
+    input, select, button { padding: 0.6rem 0.8rem; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: var(--text); font-size: 0.9rem; }
+    button { background: var(--primary); border: none; font-weight: 600; cursor: pointer; }
+    button:hover { opacity: 0.9; }
+    .filters { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+    .filters button { background: var(--card); border: 1px solid #334155; font-weight: 500; }
+    .filters button.active { background: var(--primary); border-color: var(--primary); }
+    .task-list { display: flex; flex-direction: column; gap: 0.75rem; }
+    .task-item { background: var(--card); padding: 1rem; border-radius: 8px; border: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+    .task-info h3 { margin: 0 0 0.25rem 0; font-size: 1.05rem; }
+    .task-info p { margin: 0 0 0.4rem 0; color: var(--muted); font-size: 0.85rem; }
+    .meta { font-size: 0.75rem; color: var(--muted); }
+    .prio-Alta { color: #f87171; font-weight: bold; }
+    .prio-Media { color: #fbbf24; font-weight: bold; }
+    .prio-Baixa { color: #4ade80; font-weight: bold; }
+    .actions { display: flex; gap: 0.5rem; align-items: center; }
+    .btn-del { background: var(--danger); padding: 0.45rem 0.7rem; }
+    @media (max-width: 680px) { form { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>TaskFlow SDD</h1>
+        <small style="color: var(--muted)">Protótipo Funcional — Spec-Driven Development</small>
+      </div>
+      <span class="badge-sdd">API REST + SQLite</span>
+    </header>
+
+    <div class="metrics">
+      <div class="metric-box"><small>Total</small><span id="m-total">0</span></div>
+      <div class="metric-box"><small>Pendentes</small><span id="m-pend">0</span></div>
+      <div class="metric-box"><small>Concluídas</small><span id="m-conc">0</span></div>
+      <div class="metric-box"><small>Progresso</small><span id="m-prog">0%</span></div>
+    </div>
+
+    <form id="task-form">
+      <input type="text" id="titulo" placeholder="Título da tarefa (mín. 3 letras)" required minlength="3" />
+      <input type="text" id="descricao" placeholder="Descrição breve (opcional)" />
+      <select id="prioridade">
+        <option value="Baixa">Baixa</option>
+        <option value="Media" selected>Média</option>
+        <option value="Alta">Alta</option>
+      </select>
+      <button type="submit">+ Criar</button>
+    </form>
+
+    <div class="filters">
+      <button class="active" onclick="setFilter('Todas', this)">Todas</button>
+      <button onclick="setFilter('Pendente', this)">Pendentes</button>
+      <button onclick="setFilter('Em Andamento', this)">Em Andamento</button>
+      <button onclick="setFilter('Concluida', this)">Concluídas</button>
+    </div>
+
+    <div class="task-list" id="task-list"></div>
+  </div>
+
+  <script>
+    let currentFilter = 'Todas';
+
+    async function loadAll() {
+      const [tasksRes, metricsRes] = await Promise.all([
+        fetch(`/api/tasks?status=${encodeURIComponent(currentFilter)}`),
+        fetch('/api/metrics')
+      ]);
+      const tasks = await tasksRes.json();
+      const metrics = await metricsRes.json();
+
+      document.getElementById('m-total').textContent = metrics.total;
+      document.getElementById('m-pend').textContent = metrics.pendentes;
+      document.getElementById('m-conc').textContent = metrics.concluidas;
+      document.getElementById('m-prog').textContent = metrics.progresso + '%';
+
+      const list = document.getElementById('task-list');
+      list.innerHTML = tasks.length === 0 ? '<p style="color:var(--muted)">Nenhuma tarefa encontrada.</p>' : '';
+      tasks.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'task-item';
+        div.innerHTML = `
+          <div class="task-info">
+            <h3>${t.titulo}</h3>
+            <p>${t.descricao || 'Sem descrição'}</p>
+            <div class="meta">Prioridade: <span class="prio-${t.prioridade}">${t.prioridade}</span> • Criado em: ${t.criado_em}</div>
+          </div>
+          <div class="actions">
+            <select onchange="updateStatus(${t.id}, this.value)">
+              <option value="Pendente" ${t.status === 'Pendente' ? 'selected' : ''}>Pendente</option>
+              <option value="Em Andamento" ${t.status === 'Em Andamento' ? 'selected' : ''}>Em Andamento</option>
+              <option value="Concluida" ${t.status === 'Concluida' ? 'selected' : ''}>Concluída</option>
+            </select>
+            <button class="btn-del" onclick="deleteTask(${t.id})">Excluir</button>
+          </div>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    document.getElementById('task-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        titulo: document.getElementById('titulo').value,
+        descricao: document.getElementById('descricao').value,
+        prioridade: document.getElementById('prioridade').value
+      };
+      const res = await fetch('/api/tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      if (res.ok) {
+        e.target.reset();
+        loadAll();
+      } else {
+        alert('Erro ao validar especificação da tarefa.');
+      }
+    });
+
+    async function updateStatus(id, status) {
+      await fetch(`/api/tasks/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      loadAll();
+    }
+
+    async function deleteTask(id) {
+      await fetch(`/api/tasks/${id}`, { method: 'DELETE' });
+      loadAll();
+    }
+
+    function setFilter(status, btn) {
+      currentFilter = status;
+      document.querySelectorAll('.filters button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      loadAll();
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>
